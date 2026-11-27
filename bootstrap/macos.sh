@@ -48,7 +48,13 @@ fi
 # --- 5. fish plugins ---------------------------------------------------------
 install_fish_plugins
 
-# --- 6. runtimes + CLI tools declared in mise/config.toml --------------------
+# --- 6. macOS defaults -------------------------------------------------------
+# Preferences with no UI, so they can't live in a stow package. See docs/macos.md.
+log "Disabling the input-source language indicator"
+defaults write kCFPreferencesAnyApplication TSMLanguageIndicatorEnabled -bool false
+killall TextInputSwitcher 2>/dev/null || true
+
+# --- 7. runtimes + CLI tools declared in mise/config.toml --------------------
 log "mise install (Node LTS, Python, and the CLI tools)"
 mise install
 
