@@ -1,4 +1,22 @@
 {
+  "ssh_connections": [
+    {
+      "host": "homelab",
+      "args": [],
+      "projects": [
+        {
+          "paths": [
+            "/home/matias"
+          ]
+        },
+        {
+          "paths": [
+            "/home/matias/src/starisk"
+          ]
+        }
+      ]
+    }
+  ],
   "proxy": "",
   "prettier": {
     "allowed": false
@@ -56,7 +74,7 @@
     "commit_message_model": {
       "provider": "opencode",
       // "model": "go/mimo-v2.5",
-      "model": "go/minimax-m3"
+      "model": "go/minimax-m3.1-flash"
     },
     "tool_permissions": {
       "tools": {
@@ -201,6 +219,9 @@
   },
   "diff_view_style": "unified",
   "edit_predictions": {
+    "codestral": {
+      "max_tokens": 150
+    },
     "mercury": {
       "prediction_debounce": 100
     },
