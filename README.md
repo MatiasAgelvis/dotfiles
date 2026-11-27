@@ -14,6 +14,7 @@ dotfiles/
 ├── packages/
 │   └── apt-ubuntu.txt               # apt manifest consumed by linux.sh
 ├── docs/
+│   ├── macos.md                     # system defaults with no UI
 │   └── server.md                    # notes for the homelab box
 └── README.md
 ```
@@ -119,6 +120,9 @@ git clone https://github.com/MatiasAgelvis/dotfiles ~/documents/dev/dotfiles
 
 `zed` (GUI editor), `git-darwin`, and `homebrew` are only stowed on macOS. On
 servers, CLI tools come from mise; see `docs/server.md` for machine notes.
+
+macOS-only system defaults that have no UI (the input-source language indicator,
+for one) are applied by `bootstrap/macos.sh`; see `docs/macos.md`.
 
 ## Stow rules
 
