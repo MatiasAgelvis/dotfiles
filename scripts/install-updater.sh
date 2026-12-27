@@ -79,6 +79,9 @@ fi
 log "Check (no changes)"
 /usr/local/sbin/image-updater "$APP" --check || true
 
-log "Next: read docs/updater.md rollout. Rehearse with"
-log "  sudo image-updater $APP --to 2.2.7   # then verify the phone, then --to 2.6.7"
-log "  sudo image-updater $APP --status"
+log "Next: see docs/updater.md (Rollout). Typical flow:"
+log "  sudo image-updater $APP --check             # resolves policy, changes nothing"
+log "  sudo image-updater $APP --to <tag>           # rehearse one version bump at a time"
+log "  sudo image-updater $APP --status            # current/previous/result/hold"
+log "  sudo image-updater $APP --hold on|off       # suppress automatic updates while working"
+log "Only after rehearsal: set POLICY=patch in $ENV_FILE"
