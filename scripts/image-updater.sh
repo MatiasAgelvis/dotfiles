@@ -509,7 +509,10 @@ prune_backups() {
   list=$(ls -1dt "$BACKUP_DIR"/* 2>/dev/null || true)
   for d in $list; do
     n=$((n + 1))
-    [ "$n" -gt "$BACKUP_KEEP" ] && rm -rf -- "$d"
+    if [ "$n" -gt "$BACKUP_KEEP" ]; then
+      log "prune: removing old backup $d"
+      rm -rf -- "$d"
+    fi
   done
   return 0
 }
@@ -521,8 +524,10 @@ rollback() { # reason
   ST_PHASE=ROLLING_BACK
   ST_RESULT="rollback: $reason"
   state_save
-  log "rolling back to $ST_PREV_TAG: $reason"
+  log "rollback: $reason (returning to $ST_PREV_TAG)"
+  log "rollback: stopping $SERVICE"
   compose stop "$SERVICE" >/dev/null 2>&1 || true
+  log "rollback: restoring backup $ST_BACKUP_PATH"
   if ! do_restore "$ST_BACKUP_PATH"; then
     ST_PHASE=FAILED
     ST_RESULT="restore failed while rolling back: $reason"
@@ -531,18 +536,22 @@ rollback() { # reason
       "$APP: restore failed while rolling back from $ST_TARGET_TAG to $ST_PREV_TAG ($reason). Manual intervention needed."
     return 1
   fi
+  log "rollback: restoring $TAG_VARIABLE=$ST_PREV_TAG in $TAG_FILE"
   if ! write_current_tag "$ST_PREV_TAG"; then
-    log "could not restore tag file to $ST_PREV_TAG"
+    log "rollback: could not restore tag file to $ST_PREV_TAG"
   fi
+  log "rollback: recreating $SERVICE"
   # compose has its own --wait-timeout for `up`; the unit's TimeoutStartSec
   # bounds the whole run. (timeout(1) cannot wrap a shell function.)
   compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" "$SERVICE" >/dev/null 2>&1 || true
+  log "rollback: verifying $ST_PREV_TAG"
   if verify_target "$ST_PREV_TAG"; then
     ST_PHASE=ROLLED_BACK
     ST_RESULT="rolled back to $ST_PREV_TAG ($reason)"
     ST_HOLD_UNTIL=$(($(now) + $(parse_duration "$HOLD_AFTER")))
     ST_HOLD_TAG=$ST_TARGET_TAG
     state_save
+    log "rollback: ok; auto-hold $ST_TARGET_TAG for $HOLD_AFTER"
     notify "ubuntu: updater rolled back $APP" high "warning" \
       "$APP: update to $ST_TARGET_TAG failed ($reason). Rolled back to $ST_PREV_TAG. Auto-updates held until a newer tag or manual clear; backup: $ST_BACKUP_PATH"
     return 1
@@ -622,6 +631,7 @@ cmd_run_locked() { # [target_override]
   else
     target=$(resolve_target "$current") || die "could not resolve a target tag" 1
   fi
+  log "$APP: policy=$POLICY current=$current target=$target"
 
   # Auto-hold after a failed update: same tag stays held; a newer tag clears it.
   if [ -z "$override" ]; then
@@ -637,6 +647,7 @@ cmd_run_locked() { # [target_override]
 
   # For policy=latest the target is a moving tag: pull it first and compare IDs.
   if [ "$target" = latest ] && [ -z "$override" ]; then
+    log "latest: pulling $IMAGE_REPO:latest to compare image ids"
     before_id=$(image_id "$IMAGE_REPO:latest")
     if ! run_timeout 300 docker pull "$IMAGE_REPO:latest" >/dev/null 2>&1; then
       log "pull of $IMAGE_REPO:latest failed; nothing changed"
@@ -679,14 +690,16 @@ cmd_run_locked() { # [target_override]
         "$APP: update $current -> $target deferred, app is busy. Will retry next run."
     fi
     state_save
-    log "app is busy; deferred"
+    log "idle: busy; deferred"
     return 0
   fi
+  log "idle: ok"
 
   start_ts=$(now)
   log "updating $current -> $target"
 
   # 1. backup while the app still serves
+  log "backup: running ${BACKUP_HOOK:-generic tar of $DATA_DIR}"
   ST_BACKUP_PATH=$(do_backup) || {
     ST_RESULT="backup failed; nothing changed"
     ST_LAST_RUN=$e
@@ -696,6 +709,7 @@ cmd_run_locked() { # [target_override]
       "$APP: pre-update backup failed; update $current -> $target not attempted."
     return 1
   }
+  log "backup: $ST_BACKUP_PATH"
   ST_PREV_TAG=$current
   ST_TARGET_TAG=$target
   ST_PHASE=BACKED_UP
@@ -703,33 +717,41 @@ cmd_run_locked() { # [target_override]
 
   # 2. pull (no downtime)
   if [ "$target_pulled" = 0 ]; then
+    log "pull: $IMAGE_REPO:$target (service $SERVICE)"
     if ! compose pull "$SERVICE" >/dev/null 2>&1; then
       ST_RESULT="pull failed; nothing changed"
       ST_LAST_RUN=$e
       ST_PHASE=IDLE
       state_save
-      log "compose pull failed; tag left at $current"
+      log "pull: failed; tag left at $current"
       return 1
     fi
+    log "pull: ok"
+  else
+    log "pull: already pulled latest"
   fi
   ST_PHASE=PULLED
   state_save
 
   # 3. switch the tag atomically, then recreate only this service
+  log "switch: $TAG_VARIABLE=$target in $TAG_FILE"
   if ! write_current_tag "$target"; then
     ST_RESULT="could not write tag file; nothing changed"
     ST_LAST_RUN=$e
     ST_PHASE=IDLE
     state_save
+    log "switch: failed to write $TAG_FILE"
     return 1
   fi
   ST_PHASE=SWITCHED
   state_save
+  log "recreate: compose up -d --wait --wait-timeout ${WAIT_TIMEOUT}s $SERVICE"
   if ! compose up -d --wait --wait-timeout "$WAIT_TIMEOUT" "$SERVICE" >/dev/null 2>&1; then
-    log "compose up did not complete cleanly"
+    log "recreate: compose up did not complete cleanly"
   fi
 
   # 4. verify
+  log "verify: health + image tag + verify hook against $target"
   if verify_target "$target"; then
     ST_PHASE=DONE
     ST_RESULT="updated $current -> $target"
@@ -740,7 +762,7 @@ cmd_run_locked() { # [target_override]
     prune_backups
     notify "ubuntu: updater $APP $current -> $target" default "arrow_up" \
       "$APP updated $current -> $target in $((ST_LAST_OK - start_ts))s. Backup: $ST_BACKUP_PATH"
-    log "update ok: $current -> $target"
+    log "update ok: $current -> $target ($((ST_LAST_OK - start_ts))s)"
     return 0
   fi
 

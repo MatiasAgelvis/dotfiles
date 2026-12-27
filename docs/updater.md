@@ -400,6 +400,10 @@ run at the next boot.
   - **Lock**: `flock` on `/run/image-updater/<app>.lock`; a contended run logs
     and exits 0. The CLI exits 1 for failed/rolled-back updates so the systemd
     unit shows failed; 2 is a config error.
+  - **Output**: every step logs one line to stderr — resolved
+    policy/current/target, idle result, backup path, pull, tag switch, recreate,
+    verify, each rollback step, prune, and the final result. Tags, paths and
+    actions only; never secrets.
   - **Adapter paths are validated**: executable, and root-owned when the engine
     runs as root. `compose` is always called with `--project-directory`, `-f` and
     `--env-file TAG_FILE`; `timeout(1)` is only applied to external binaries,
