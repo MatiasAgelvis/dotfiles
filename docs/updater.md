@@ -336,11 +336,18 @@ run at the next boot.
   (adapters), `scripts/image-updater-selftest.sh` (86 assertions, fake registry +
   fake docker + fake hooks).
 
-  Config keys beyond the table above: `TAG_FILE` (root-only env file holding
-  `TAG_VARIABLE`, passed to compose as `--env-file`), `APP_ENV_FILE` (root-only
-  app env the hooks read for credentials), `DATA_DIR`/`DATA_UID` (generic fallback
-  backup/restore), `VERIFY_RETRIES`/`VERIFY_DELAY` (health retry), `BACKUP_DIR`.
-  All are allowlisted; the parser never executes anything.
+  Config keys beyond the table above: `TAG_FILE` (root-only compose env file
+  holding `TAG_VARIABLE`, passed to compose as `--env-file`), `APP_ENV_FILE`
+  (root-only app env the hooks read for credentials), `DATA_DIR`/`DATA_UID`
+  (generic fallback backup/restore), `VERIFY_RETRIES`/`VERIFY_DELAY` (health
+  retry), `BACKUP_DIR`. All are allowlisted; the parser never executes anything.
+
+  **`TAG_FILE` must be the compose project's own `.env`** (`/opt/oc-agent/.env`
+  for oc-agent), not a separate file: `--env-file` *replaces* compose's default
+  `.env` lookup, so a separate tag file drops `OPENCODE_PASSWORD` and compose
+  fails to interpolate. Keep `IMAGE_REPO`, `IMAGE_TAG` and the app's own
+  variables together in that one root-only file (0600). The template and the
+  bring-up notes were corrected after this showed up on the box.
 
   Decisions on the open questions:
 
@@ -350,10 +357,14 @@ run at the next boot.
   - **Idle definition** lives in the `idle` adapter and is deliberately
     conservative: it queries `OC_ACTIVE_PATH` (default `/api/session/active`) and
     `OC_JOBS_PATH` (default `/api/experimental/job`) with Basic auth from
-    `OPENCODE_PASSWORD` in `APP_ENV_FILE`. Only a clearly empty answer (`[]`,
-    `{}`, `null`, `count: 0`) counts as idle; any error, 401, unexpected shape or
-    missing password returns busy, so the update defers instead of interrupting
-    work. These endpoint shapes are the **first thing to verify on the box**.
+    `OPENCODE_PASSWORD` in `APP_ENV_FILE`. Only a clearly empty answer counts as
+    idle: `[]`, `{}`, `null`, `{"data":{}}` / `{"data":[]}` / `{"data":null}`,
+    or `"count":0`. An absent job endpoint (404/empty) counts as idle because
+    the response is empty. Any error, 401, unexpected shape or missing password
+    returns busy, so the update defers instead of interrupting work.
+    Verified on the box 2026-12-27: `/api/session/active` returns `{"data":{}}`
+    while idle, `/api/experimental/job` is absent, and `/api/info` returns
+    `{"version":"2.2.5",...}` — the `verify` hook matches that version.
   - **Backup scope**: SQLite online backup (`.backup` + `PRAGMA integrity_check`)
     plus any `auth.json`/`config.json` found under the data dir (relative layout
     kept). `restore` deletes stale `-wal`/`-shm`, restores both, chowns to
@@ -394,7 +405,8 @@ run at the next boot.
     `--env-file TAG_FILE`; `timeout(1)` is only applied to external binaries,
     never to shell functions (compose's own `--wait-timeout` + the unit's
     `TimeoutStartSec=900` bound the run).
-  - **Still to verify on the box**: the idle/verify API paths and auth shape, the
-    actual `compose.yaml` using `${IMAGE_REPO}:${IMAGE_TAG}`, and rollout step 1
-    (root-owning `/opt/oc-agent` compose/tag env before enabling any updater
-    action). The installer deliberately does not touch `/opt/oc-agent`.
+  - **Still to verify on the box**: that `compose.yaml` uses
+    `${IMAGE_REPO}:${IMAGE_TAG}` (and resolves with `--env-file .env`), and
+    rollout step 1 (root-owning `/opt/oc-agent` compose and `.env` before
+    enabling any updater action). The installer deliberately does not touch
+    `/opt/oc-agent`.

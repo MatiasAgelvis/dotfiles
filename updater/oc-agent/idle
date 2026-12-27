@@ -39,10 +39,15 @@ api() { # path
 }
 
 # Only the known-empty shapes count as idle.
+# Observed on the box 2026-12-27: GET /api/session/active -> {"data":{}}
+# when nothing is running, and the job endpoint is absent (empty/404).
 is_idle_json() {
-  case ${1:-} in
+  local compact
+  compact=$(printf '%s' "${1:-}" | tr -d '[:space:]')
+  case $compact in
     '' | null | '[]' | '{}') return 0 ;;
-    *'"count":0'* | *'"count": 0'*) return 0 ;;
+    '{"data":{}}' | '{"data":[]}' | '{"data":null}') return 0 ;;
+    *'"count":0'*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -56,16 +61,12 @@ is_idle_json "$sessions" || {
   exit 1
 }
 
+# A job endpoint may legitimately be absent (404 -> empty); idle unless it
+# clearly lists work.
 jobs=$(api "$JOBS_PATH") || jobs=""
-# A job endpoint may legitimately be absent; only a clear non-empty answer
-# counts as busy. If it answers with something we cannot read, be safe.
-case $jobs in
-  '' | null | '[]' | '{}') ;;
-  *'"count":0'* | *'"count": 0'*) ;;
-  *)
-    echo "idle: active jobs" >&2
-    exit 1
-    ;;
-esac
+is_idle_json "$jobs" || {
+  echo "idle: active jobs" >&2
+  exit 1
+}
 
 exit 0
