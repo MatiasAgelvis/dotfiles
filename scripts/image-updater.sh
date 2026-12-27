@@ -401,13 +401,24 @@ newer_available() { # current_tag
 # ── compose / docker helpers ─────────────────────────────────────────────────
 
 compose() {
+  # A stalled registry or daemon must not hang the run. timeout(1) cannot wrap
+  # a shell function, so only apply it when `docker` is a real binary.
+  local limit=$((WAIT_TIMEOUT + 120))
   local -a args
-  args=(docker compose)
+  case ${1:-} in
+    pull) limit=900 ;;
+    stop) limit=120 ;;
+  esac
+  args=(compose)
   [ -n "${PROJECT_DIR:-}" ] && args+=(--project-directory "$PROJECT_DIR")
   args+=(-f "$COMPOSE_FILE")
   [ -n "${TAG_FILE:-}" ] && args+=(--env-file "$TAG_FILE")
   args+=("$@")
-  "${args[@]}"
+  if have timeout && [ "$(type -t docker 2>/dev/null)" != function ]; then
+    timeout "$limit" docker "${args[@]}"
+  else
+    docker "${args[@]}"
+  fi
 }
 
 image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
