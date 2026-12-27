@@ -12,6 +12,10 @@
 # is safe on Linux.
 [include]
 	path = ~/.gitconfig.darwin
+# Per-machine overrides, never tracked (credential helpers, work identity...).
+# Also ignored when absent: each machine creates it only if it needs one.
+[include]
+	path = ~/.gitconfig.local
 [filter "lfs"]
 	clean = git-lfs clean -- %f
 	smudge = git-lfs smudge -- %f

@@ -137,6 +137,8 @@ for one) are applied by `bootstrap/macos.sh`; see `docs/macos.md`.
 - `~/.config/karabiner/` — contains device serials
 - VS Code — uses built-in Settings Sync
 - Fisher-managed files — regenerated from `fish_plugins`
+- `~/.gitconfig.local` — per-machine git overrides (e.g. a server credential
+  helper); included by the tracked `~/.gitconfig` and created only where needed
 
 ## How stow works
 
