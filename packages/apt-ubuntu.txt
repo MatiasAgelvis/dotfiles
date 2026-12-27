@@ -1,4 +1,4 @@
-# Ubuntu system packages for the homelab server.
+# Ubuntu system packages for the server.
 #
 # This file is repo-internal (not stowed): it is an input for
 # bootstrap/linux.sh, not a file that must live at a $HOME path.
@@ -38,6 +38,17 @@ tmux
 # --- backups --------------------------------------------------------------
 restic
 sqlite3
+
+# --- server doctor --------------------------------------------------------
+# Probe dependencies: ip/route (iproute2), ping (iputils-ping), iw, wpa_cli
+# (wpasupplicant), chronyc (chrony), flock (util-linux). systemd-networkd,
+# cloudflared and docker come from their own install paths.
+chrony
+iproute2
+iputils-ping
+iw
+util-linux
+wpasupplicant
 
 # NOTE: CLI tools (bat, fd, ripgrep, fzf, jq, yq, gh, starship, direnv, uv)
 # are installed through mise so macOS and Ubuntu stay on the same versions.

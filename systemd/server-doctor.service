@@ -1,0 +1,13 @@
+[Unit]
+Description=Server doctor (probe, narrow fix, escalate)
+Documentation=https://github.com/MatiasAgelvis/dotfiles/blob/main/docs/doctor.md
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/server-doctor
+# 1 = unresolved (alerted); 2 = configuration error
+SuccessExitStatus=0 1
+# The doctor takes its own lock; a slow probe must not overlap the next run.
+TimeoutStartSec=120
