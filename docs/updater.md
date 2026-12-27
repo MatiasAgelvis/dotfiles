@@ -333,7 +333,7 @@ run at the next boot.
   Files: `scripts/image-updater.sh` (installed as `/usr/local/sbin/image-updater`),
   `scripts/install-updater.sh`, `systemd/image-updater@.{service,timer}`,
   `updater/oc-agent.env` (config template), `updater/oc-agent/{idle,backup,restore,verify}`
-  (adapters), `scripts/image-updater-selftest.sh` (86 assertions, fake registry +
+  (adapters), `scripts/image-updater-selftest.sh` (93 assertions, fake registry +
   fake docker + fake hooks).
 
   Config keys beyond the table above: `TAG_FILE` (root-only compose env file
@@ -378,6 +378,12 @@ run at the next boot.
     stores `HOLD_TAG` + `HOLD_UNTIL=now+HOLD_AFTER`, blocks only that tag while the
     window runs, is cleared when a newer tag appears, and expires on its own.
     `image-updater <app> --hold on|off` toggles the manual hold.
+  - **Tracking releases**: under `POLICY=patch`, every run with nothing to
+    apply checks for a newer minor/major and notifies **once per newly seen tag**
+    (stored as `NEWER_TAG`, shown by `--status` as `newer_tag=`); it is never
+    applied. `--check` reports the same value on demand, in any policy. That is
+    the automatic signal; upstream release notes (the repo behind the image)
+    remain the manual source before a `--to` jump.
   - **Status surface**: `image-updater <app> --status` prints state as `key=value`
     lines; not wired into `server-doctor`'s status block yet.
 

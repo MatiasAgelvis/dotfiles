@@ -213,7 +213,10 @@ run >"$TMP/run2.out" 2>&1
 is "second run exits 0" 0 "$EC"
 is "second run is a no-op" "$n" "$(count "$DOCKER_LOG")"
 contains "second run reports up to date" 'already at 2.2.7' "$TMP/run2.out"
-is "second run consumes no notification" 1 "$(count "$NOTIFY_LOG")"
+contains "second run reports the newer minor once" '2.6.7 available' "$NOTIFY_LOG"
+is "second run notifications: update + newer minor" 2 "$(count "$NOTIFY_LOG")"
+run >/dev/null 2>&1
+is "third run does not repeat the newer-minor notice" 2 "$(count "$NOTIFY_LOG")"
 
 # ── 3. idle deferral, notify once a day ─────────────────────────────────────
 
@@ -391,6 +394,25 @@ is "latest with a new id updates" 0 "$EC"
 is "latest update phase DONE" DONE "$(sval PHASE)"
 contains "latest pulled before backup" 'pull ghcr.io/example/demo:latest' "$DOCKER_LOG"
 contains "latest notified" 'updated latest -> latest' "$NOTIFY_LOG"
+
+# ── 11. newer minor/major notification ──────────────────────────────────────
+
+printf '\n== newer minor/major notification\n'
+reset_world
+write_config patch
+printf 'IMAGE_REPO=ghcr.io/example/demo\nIMAGE_TAG=2.6.7\n' >"$TMP/image.env"
+printf 'ghcr.io/example/demo:2.6.7\n' >"$TMP/container_image"
+printf '{"tags":["2.6.7","3.0.0"]}\n' >"$TMP/tags.json"
+run >"$TMP/nm1.out" 2>&1
+is "no same-minor patch: stays put" 2.6.7 "$(tval IMAGE_TAG)"
+contains "newer major notified" '3.0.0 available' "$NOTIFY_LOG"
+is "newer tag recorded in state" 3.0.0 "$(sval NEWER_TAG)"
+n=$(count "$NOTIFY_LOG")
+run >/dev/null 2>&1
+is "same newer tag not notified twice" "$n" "$(count "$NOTIFY_LOG")"
+printf '{"tags":["2.6.7","3.1.0"]}\n' >"$TMP/tags.json"
+run >/dev/null 2>&1
+is "a newer tag notifies again" $((n + 1)) "$(count "$NOTIFY_LOG")"
 
 # ── summary ──────────────────────────────────────────────────────────────────
 

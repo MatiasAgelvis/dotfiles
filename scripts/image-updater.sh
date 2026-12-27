@@ -219,6 +219,7 @@ notify() { # title priority tags body
 state_reset() {
   ST_PHASE=IDLE ST_TARGET_TAG="" ST_PREV_TAG="" ST_BACKUP_PATH=""
   ST_RESULT="" ST_HOLD_UNTIL=0 ST_HOLD_TAG="" ST_LAST_DEFER_NOTIFY=0
+  ST_NEWER_TAG=""
   ST_LAST_RUN=0 ST_LAST_OK=""
 }
 
@@ -235,6 +236,7 @@ state_load() {
       HOLD_UNTIL) ST_HOLD_UNTIL=${val:-0} ;;
       HOLD_TAG) ST_HOLD_TAG=$val ;;
       LAST_DEFER_NOTIFY) ST_LAST_DEFER_NOTIFY=${val:-0} ;;
+      NEWER_TAG) ST_NEWER_TAG=$val ;;
       LAST_RUN) ST_LAST_RUN=${val:-0} ;;
       LAST_OK) ST_LAST_OK=$val ;;
     esac
@@ -254,6 +256,7 @@ state_save() {
     printf 'HOLD_UNTIL=%s\n' "$ST_HOLD_UNTIL"
     printf 'HOLD_TAG=%s\n' "$ST_HOLD_TAG"
     printf 'LAST_DEFER_NOTIFY=%s\n' "$ST_LAST_DEFER_NOTIFY"
+    printf 'NEWER_TAG=%s\n' "$ST_NEWER_TAG"
     printf 'LAST_RUN=%s\n' "$ST_LAST_RUN"
     printf 'LAST_OK=%s\n' "$ST_LAST_OK"
   } >"$tmp" || return 1
@@ -396,6 +399,21 @@ newer_available() { # current_tag
     if [ "$k" \> "$bestkey" ]; then best=$t bestkey=$k; fi
   done
   [ -n "$best" ] && printf '%s' "$best"
+}
+
+# policy=patch never applies a minor/major; report a newly seen one once per tag
+# so the nightly run tells the operator (design: "a newer minor/major is
+# notified, never applied"). Only called on runs with nothing to apply.
+notify_newer_minor() { # current_tag
+  local current=$1 newer
+  [ "$POLICY" = patch ] || return 0
+  newer=$(newer_available "$current" || true)
+  [ -n "$newer" ] || return 0
+  [ "$newer" = "${ST_NEWER_TAG:-}" ] && return 0
+  ST_NEWER_TAG=$newer
+  log "newer minor/major available: $newer (not applied under policy=patch)"
+  notify "ubuntu: updater $APP $newer available" default "new" \
+    "$APP: $newer is available upstream; policy=patch applies patches in the current minor only. Apply manually with: image-updater $APP --to $newer"
 }
 
 # ── compose / docker helpers ─────────────────────────────────────────────────
@@ -671,6 +689,7 @@ cmd_run_locked() { # [target_override]
   fi
 
   if [ "$target" = "$current" ] && [ "$target" != latest ]; then
+    notify_newer_minor "$current"
     log "already at $current; nothing to do"
     ST_LAST_RUN=$e
     ST_LAST_OK=$e
@@ -816,11 +835,11 @@ cmd_status() {
   load_config "$APP_NAME"
   state_reset
   state_load
-  printf 'app=%s\nphase=%s\nresult=%s\ncurrent=%s\ntarget=%s\nprevious=%s\nbackup=%s\nhold_until=%s\nhold_tag=%s\nlast_run=%s\nlast_ok=%s\n' \
+  printf 'app=%s\nphase=%s\nresult=%s\ncurrent=%s\ntarget=%s\nprevious=%s\nbackup=%s\nhold_until=%s\nhold_tag=%s\nnewer_tag=%s\nlast_run=%s\nlast_ok=%s\n' \
     "$APP" "$ST_PHASE" "$ST_RESULT" \
     "$(read_current_tag 2>/dev/null || echo '?')" \
     "$ST_TARGET_TAG" "$ST_PREV_TAG" "$ST_BACKUP_PATH" \
-    "$ST_HOLD_UNTIL" "$ST_HOLD_TAG" "$ST_LAST_RUN" "$ST_LAST_OK"
+    "$ST_HOLD_UNTIL" "$ST_HOLD_TAG" "$ST_NEWER_TAG" "$ST_LAST_RUN" "$ST_LAST_OK"
   [ -e "$HOLD_FILE" ] && printf 'manual_hold=on (%s)\n' "$HOLD_FILE"
   return 0
 }
