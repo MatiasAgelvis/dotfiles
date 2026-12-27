@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#
+# oc-agent backup hook — consistent pre-update snapshot.
+#
+#   backup <dest_dir>   -> prints the backup directory path on stdout
+#
+# Uses the SQLite online backup API (never cp: the WAL makes a plain copy
+# inconsistent), integrity-checks the copy, and saves the small non-database
+# files a migration could touch (auth.json, config.json). No secrets on stdout.
+#
+set -uo pipefail
+
+DEST=${1:?usage: backup <dest_dir>}
+DATA=${DATA_DIR:-/opt/oc-agent/data}
+DB=${OC_DB:-$DATA/.local/share/opencode/opencode.db}
+
+[ -f "$DB" ] || { echo "backup: database not found: $DB" >&2; exit 1; }
+command -v sqlite3 >/dev/null 2>&1 || { echo "backup: sqlite3 is required" >&2; exit 1; }
+mkdir -p "$DEST" || exit 1
+
+# Online backup while the app keeps serving.
+sqlite3 "$DB" ".backup '$DEST/opencode.db'" || {
+  echo "backup: sqlite .backup failed" >&2
+  exit 1
+}
+check=$(sqlite3 "$DEST/opencode.db" 'PRAGMA integrity_check;' 2>/dev/null)
+[ "$check" = ok ] || {
+  echo "backup: integrity check failed: ${check:-no output}" >&2
+  exit 1
+}
+
+# Auxiliary files, relative layout under the data dir preserved.
+while IFS= read -r f; do
+  rel=${f#"$DATA"/}
+  mkdir -p "$DEST/$(dirname "$rel")" || exit 1
+  cp -p "$f" "$DEST/$rel" || exit 1
+done < <(find "$DATA" -maxdepth 5 -type f \( -name auth.json -o -name config.json \) 2>/dev/null)
+
+chmod -R go-rwx "$DEST" 2>/dev/null || true
+printf '%s\n' "$DEST"

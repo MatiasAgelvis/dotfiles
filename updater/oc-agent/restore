@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#
+# oc-agent restore hook — put a backup back in place.
+#
+#   restore <backup_dir>
+#
+# The engine has already stopped the container, so this runs with no writer.
+# Removes stale WAL/SHM before the database is restored, then restores
+# ownership and integrity-checks the result.
+#
+set -uo pipefail
+
+SRC=${1:-}
+DATA=${DATA_DIR:-/opt/oc-agent/data}
+OWNER=${DATA_UID:-1000}
+DBDIR=$DATA/.local/share/opencode
+
+[ -n "$SRC" ] && [ -d "$SRC" ] || { echo "restore: not a backup directory: ${SRC:-}" >&2; exit 1; }
+[ -f "$SRC/opencode.db" ] || { echo "restore: backup has no opencode.db" >&2; exit 1; }
+mkdir -p "$DBDIR" || exit 1
+
+rm -f "$DBDIR/opencode.db-wal" "$DBDIR/opencode.db-shm" "$DBDIR/opencode.db" || exit 1
+cp -p "$SRC/opencode.db" "$DBDIR/opencode.db" || exit 1
+
+while IFS= read -r f; do
+  rel=${f#"$SRC"/}
+  mkdir -p "$DATA/$(dirname "$rel")" || exit 1
+  cp -p "$f" "$DATA/$rel" || exit 1
+done < <(find "$SRC" -type f ! -name opencode.db 2>/dev/null)
+
+# Restore ownership for the container user (root only; harmless otherwise).
+chown -R "$OWNER:$OWNER" "$DATA" 2>/dev/null || true
+
+check=$(sqlite3 "$DBDIR/opencode.db" 'PRAGMA integrity_check;' 2>/dev/null)
+[ "$check" = ok ] || {
+  echo "restore: integrity check failed: ${check:-no output}" >&2
+  exit 1
+}
+echo "restored $SRC -> $DBDIR"

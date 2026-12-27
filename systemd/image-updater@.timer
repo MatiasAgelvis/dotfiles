@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the pinned image updater for %i daily
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=30m
+AccuracySec=1m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

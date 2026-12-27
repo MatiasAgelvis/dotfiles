@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#
+# oc-agent verify hook — exit 0 only when the expected version is serving.
+#
+#   verify <expected_tag>
+#
+# The engine has already checked container health and that the running image
+# tag equals <expected_tag>. This hook asks the app itself when credentials
+# are available.
+#
+# If OPENCODE_PASSWORD is not configured the API check is skipped and the
+# engine's health + image-tag check is the only verification (documented
+# limitation; set it in APP_ENV_FILE to enable version verification).
+#
+set -uo pipefail
+
+WANT=${1:-}
+[ -n "$WANT" ] || { echo "verify: expected tag required" >&2; exit 1; }
+API=${OC_API_URL:-http://127.0.0.1:4096}
+INFO_PATH=${OC_INFO_PATH:-/api/info}
+
+read_password() {
+  local file=${APP_ENV_FILE:-/opt/oc-agent/.env} line
+  [ -r "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      OPENCODE_PASSWORD=*) printf '%s' "${line#*=}"; return 0 ;;
+    esac
+  done <"$file"
+  return 1
+}
+
+PW=$(read_password || true)
+if [ -z "$PW" ]; then
+  exit 0
+fi
+
+info=$(curl -fsS --max-time 8 -u "opencode:$PW" "$API$INFO_PATH" 2>/dev/null) || {
+  echo "verify: $API$INFO_PATH unreachable" >&2
+  exit 1
+}
+
+case $WANT in
+  latest) exit 0 ;; # moving tag: a successful answer is the signal
+  *)
+    case $info in
+      *"$WANT"*) exit 0 ;;
+      *)
+        echo "verify: $INFO_PATH does not report version $WANT" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+esac

@@ -1,0 +1,11 @@
+[Unit]
+Description=Pinned image updater for %i
+Documentation=https://github.com/MatiasAgelvis/dotfiles/blob/main/docs/updater.md
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/image-updater %i
+# Exit 1 = update failed or rolled back; keep the unit failed so it is visible.
+TimeoutStartSec=900

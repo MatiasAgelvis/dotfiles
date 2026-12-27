@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+#
+# oc-agent idle hook — exit 0 when it is safe to recreate the container,
+# exit 1 when work is active or cannot be determined.
+#
+# Read-only. Conservative by design: anything other than a clearly empty
+# answer defers the update rather than interrupting a session.
+#
+# API assumptions (verify on the box, docs/updater.md open questions):
+#   OC_API_URL        default http://127.0.0.1:4096
+#   OC_ACTIVE_PATH    default /api/session/active
+#   OC_JOBS_PATH      default /api/experimental/job
+#   auth: Basic opencode:$OPENCODE_PASSWORD, password read from APP_ENV_FILE
+#
+set -uo pipefail
+
+API=${OC_API_URL:-http://127.0.0.1:4096}
+ACTIVE_PATH=${OC_ACTIVE_PATH:-/api/session/active}
+JOBS_PATH=${OC_JOBS_PATH:-/api/experimental/job}
+
+read_password() {
+  local file=${APP_ENV_FILE:-/opt/oc-agent/.env} line
+  [ -r "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      OPENCODE_PASSWORD=*) printf '%s' "${line#*=}"; return 0 ;;
+    esac
+  done <"$file"
+  return 1
+}
+
+PW=$(read_password) || {
+  echo "idle: no OPENCODE_PASSWORD in ${APP_ENV_FILE:-/opt/oc-agent/.env}" >&2
+  exit 1
+}
+
+api() { # path
+  curl -fsS --max-time 8 -u "opencode:$PW" "$API$1" 2>/dev/null
+}
+
+# Only the known-empty shapes count as idle.
+is_idle_json() {
+  case ${1:-} in
+    '' | null | '[]' | '{}') return 0 ;;
+    *'"count":0'* | *'"count": 0'*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+sessions=$(api "$ACTIVE_PATH") || {
+  echo "idle: session API unreachable at $API$ACTIVE_PATH" >&2
+  exit 1
+}
+is_idle_json "$sessions" || {
+  echo "idle: active sessions" >&2
+  exit 1
+}
+
+jobs=$(api "$JOBS_PATH") || jobs=""
+# A job endpoint may legitimately be absent; only a clear non-empty answer
+# counts as busy. If it answers with something we cannot read, be safe.
+case $jobs in
+  '' | null | '[]' | '{}') ;;
+  *'"count":0'* | *'"count": 0'*) ;;
+  *)
+    echo "idle: active jobs" >&2
+    exit 1
+    ;;
+esac
+
+exit 0
