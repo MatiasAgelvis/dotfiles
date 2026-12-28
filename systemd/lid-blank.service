@@ -1,0 +1,15 @@
+[Unit]
+Description=Blank/unblank the panel as the laptop lid closes and opens
+# logind stays at HandleLidSwitch=ignore (a server must not suspend); this unit
+# reads the lid state and powers the panel off/on itself.
+After=systemd-logind.service systemd-backlight@backlight:intel_backlight.service
+Wants=systemd-logind.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lid-blank
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

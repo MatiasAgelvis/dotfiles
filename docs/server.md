@@ -16,15 +16,20 @@ rather than trust them.
 
 ## Display
 
-- Lid switch is ignored by design (`HandleLidSwitch=ignore`), so closing the
+- Lid switch is ignored by logind by design (`HandleLidSwitch=ignore`), so closing the
   lid never suspends the server.
-- The display is turned off at boot by `systemd/console-blank.service`
-  (installed at `/etc/systemd/system/`, enabled). Writing
-  `/sys/class/backlight/*/bl_power=4` is what actually powers the panel down;
-  `fb0/blank=4` is clamped to normal blank on the current kernel and leaves the
-  backlight on.
-- To use the local console: `echo 0 | sudo tee /sys/class/backlight/intel_backlight/bl_power`
-  (restart `console-blank.service` to darken it again).
+- `systemd/console-blank.service` blanks the display at boot
+  (`/etc/systemd/system/`, enabled). Writing `/sys/class/backlight/*/bl_power=4`
+  is what actually powers the panel down; `fb0/blank=4` is clamped to normal
+  blank on the current kernel and leaves the backlight on.
+- `systemd/lid-blank.service` + `scripts/lid-blank.sh` (installed as
+  `/usr/local/bin/lid-blank`) watch the lid state (logind `LidClosed` over
+  D-Bus, falling back to `/proc/acpi/button/lid/*/state`) and set
+  `bl_power=4/0` + `fb0/blank=1/0` when the lid closes/opens. `lid-blank --once`
+  applies the current state and prints it — use it to verify the state source.
+- To use the local console manually: `echo 0 | sudo tee /sys/class/backlight/intel_backlight/bl_power`
+  (then `sudo systemctl restart console-blank.service` or close/open the lid to
+  darken it again).
 
 ## Access
 
