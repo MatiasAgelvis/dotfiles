@@ -6,9 +6,10 @@
 #   lid-blank --once    # apply the current lid state and exit (test/oneshot)
 #   lid-blank           # watch the lid state and apply changes (systemd)
 #
-# Lid state source, in order:
-#   1. logind D-Bus property org.freedesktop.login1.Manager.LidClosed
-#   2. /proc/acpi/button/lid/*/state
+# Preferred watcher: events from the lid input switch (EV_SW/SW_LID) via
+# lid-blank-evdev.py — a blocking read, near-zero CPU while idle.
+# Fallback: poll the lid state once every 2s (logind D-Bus property, then
+# /proc/acpi/button/lid/*/state).
 #
 # Panel control: /sys/class/backlight/*/bl_power (4 off / 0 on) plus
 # /sys/class/graphics/fb0/blank (1/0). On this kernel fb0/blank=4 is clamped to
@@ -19,6 +20,8 @@
 # or power off the box, it only reports the lid state we act on.
 #
 set -u
+
+EVDEV_HELPER=${LID_BLANK_EVDEV:-/usr/local/libexec/lid-blank-evdev.py}
 
 state() {
   local v f
@@ -69,6 +72,35 @@ apply() { # closed|open
   done
 }
 
+# Find the /dev/input/eventN for the lid switch (input device named *lid*).
+find_lid_event() {
+  local f base ev
+  for f in /sys/class/input/input*/name; do
+    [ -r "$f" ] || continue
+    case $(cat "$f" 2>/dev/null) in
+      *[Ll][Ii][Dd]*) ;;
+      *) continue ;;
+    esac
+    base=${f%/name}
+    for ev in "$base"/event*; do
+      [ -e "$ev" ] || continue
+      if [ -e "/dev/input/${ev##*/}" ]; then
+        printf '/dev/input/%s' "${ev##*/}"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+log_state() {
+  if [ "$1" = closed ]; then
+    echo "lid closed -> panel off"
+  else
+    echo "lid open -> panel on"
+  fi
+}
+
 if [ "${1:-}" = "--once" ]; then
   s=$(state)
   echo "lid: $s"
@@ -77,6 +109,20 @@ if [ "${1:-}" = "--once" ]; then
   exit 0
 fi
 
+# ── preferred: event-driven via evdev (zero polling) ────────────────────────
+s=$(state)
+if [ "$s" != unknown ] && command -v python3 >/dev/null 2>&1 &&
+  [ -r "$EVDEV_HELPER" ] && ev=$(find_lid_event) && [ -n "$ev" ]; then
+  apply "$s"
+  log_state "$s"
+  echo "watching $ev via evdev"
+  python3 "$EVDEV_HELPER" "$ev"
+  rc=$?
+  [ "$rc" -ne 3 ] && exit "$rc"
+  echo "lid-blank: evdev unavailable, falling back to polling" >&2
+fi
+
+# ── fallback: poll every 2s ─────────────────────────────────────────────────
 last=""
 while :; do
   cur=$(state)
@@ -86,9 +132,8 @@ while :; do
   fi
   if [ "$cur" != "$last" ]; then
     apply "$cur"
-    if [ "$cur" = closed ]; then onoff=off; else onoff=on; fi
-    echo "lid $cur -> panel $onoff"
+    log_state "$cur"
     last=$cur
   fi
-  sleep 1
+  sleep 2
 done

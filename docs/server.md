@@ -23,10 +23,14 @@ rather than trust them.
   is what actually powers the panel down; `fb0/blank=4` is clamped to normal
   blank on the current kernel and leaves the backlight on.
 - `systemd/lid-blank.service` + `scripts/lid-blank.sh` (installed as
-  `/usr/local/bin/lid-blank`) watch the lid state (logind `LidClosed` over
-  D-Bus, falling back to `/proc/acpi/button/lid/*/state`) and set
-  `bl_power=4/0` + `fb0/blank=1/0` when the lid closes/opens. `lid-blank --once`
-  applies the current state and prints it — use it to verify the state source.
+  `/usr/local/bin/lid-blank`) watch the lid state and set `bl_power=4/0` +
+  `fb0/blank=1/0` when the lid closes/opens. Preferred watcher is event-driven:
+  `scripts/lid-blank-evdev.py` (`/usr/local/libexec/lid-blank-evdev.py`) reads
+  `EV_SW`/`SW_LID` from the lid input device with a blocking read (near-zero
+  CPU). If python3 or the device isn't found it falls back to polling every 2 s
+  (logind `LidClosed` over D-Bus, then `/proc/acpi/button/lid/*/state`).
+  `lid-blank --once` applies the current state and prints it — use it to verify
+  the state source.
 - To use the local console manually: `echo 0 | sudo tee /sys/class/backlight/intel_backlight/bl_power`
   (then `sudo systemctl restart console-blank.service` or close/open the lid to
   darken it again).
