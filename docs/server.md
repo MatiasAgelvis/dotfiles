@@ -14,6 +14,18 @@ rather than trust them.
 | Networks | `enp1s0f0` 192.168.2.3, `wlp2s0b1` 192.168.1.96 |
 | Role | laptop repurposed as a home server, lid closed |
 
+## Display
+
+- Lid switch is ignored by design (`HandleLidSwitch=ignore`), so closing the
+  lid never suspends the server.
+- The display is turned off at boot by `systemd/console-blank.service`
+  (installed at `/etc/systemd/system/`, enabled). Writing
+  `/sys/class/backlight/*/bl_power=4` is what actually powers the panel down;
+  `fb0/blank=4` is clamped to normal blank on the current kernel and leaves the
+  backlight on.
+- To use the local console: `echo 0 | sudo tee /sys/class/backlight/intel_backlight/bl_power`
+  (restart `console-blank.service` to darken it again).
+
 ## Access
 
 - SSH on `:22` (key auth; `authorized_keys` present).

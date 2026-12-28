@@ -1,13 +1,16 @@
 [Unit]
-Description=Blank the console framebuffer at boot
-# The kernel blank timer does not fire on this box (kernel 7.0.0-43 + i915drmfb),
-# so consoleblank= and setterm never trigger. Writing sysfs works immediately.
+Description=Blank the console framebuffer and power down the panel at boot
+# The kernel blank timer does not fire on this box (i915drmfb), so consoleblank=
+# and setterm never trigger. Since the kernel update, writing 4 to
+# /sys/class/graphics/fb0/blank is clamped to FB_BLANK_NORMAL: the pixels blank
+# but the panel/backlight stays powered (screen still looks on). Writing 4 to
+# the backlight's bl_power is what actually turns the display off.
 After=systemd-vconsole-setup.service
-ConditionPathExists=/sys/class/graphics/fb0/blank
+ConditionPathExistsGlob=/sys/class/backlight/*/bl_power
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo 4 > /sys/class/graphics/fb0/blank'
+ExecStart=/bin/sh -c 'echo 1 > /sys/class/graphics/fb0/blank 2>/dev/null || true; for b in /sys/class/backlight/*/bl_power; do echo 4 > "$b" || true; done'
 RemainAfterExit=yes
 
 [Install]
